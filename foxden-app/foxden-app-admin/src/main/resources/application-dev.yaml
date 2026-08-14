@@ -3,7 +3,7 @@ foxden:
     name: FoxDen
 
 server:
-  port: 12003
+  port: 8080
 
 # 用户密码相关配置
 user:
@@ -35,8 +35,8 @@ sa-token:
 # Redis 配置
 spring.data.redis:
   host: localhost
-  port: 11002
-  password: 123456
+  port: 6379
+  password:
   database: 0
   timeout: 3000ms
   lettuce:
@@ -56,7 +56,7 @@ redisson:
   # 单机配置
   singleServerConfig:
     # Redis 服务器地址
-    address: "redis://localhost:11002"
+    address: "redis://localhost:6379"
     # 客户端名称
     clientName: foxden-admin
     # 最小空闲连接数
@@ -74,9 +74,9 @@ spring:
   datasource:
     type: com.zaxxer.hikari.HikariDataSource
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://localhost:12001/postgres
+    url: jdbc:postgresql://localhost:5432/postgres
     username: postgres
-    password: 123456
+    password: postgres
     hikari:
       minimum-idle: 5
       maximum-pool-size: 20
