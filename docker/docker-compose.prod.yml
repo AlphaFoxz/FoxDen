@@ -1,0 +1,138 @@
+# FoxDen MVP v4 - production deployment template
+
+services:
+  postgres:
+    build:
+      context: ./postgres
+      dockerfile: Dockerfile
+    image: ${POSTGRES_IMAGE:-foxden-postgres:mvp-v4-prod}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: foxden_platform
+    ports:
+      - "${POSTGRES_PUBLISHED_PORT:-127.0.0.1:5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ${POSTGRES_BACKUP_DIR:-./backup/postgres}:/backup
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d foxden_platform"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - foxden-network
+
+  redis:
+    image: ${REDIS_IMAGE:-redis:7-alpine}
+    restart: unless-stopped
+    command: ["sh", "-c", "redis-server --appendonly yes --requirepass \"$${REDIS_PASSWORD}\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    ports:
+      - "${REDIS_PUBLISHED_PORT:-127.0.0.1:6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - foxden-network
+
+  minio:
+    image: ${MINIO_IMAGE:-minio/minio:latest}
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BROWSER_REDIRECT_URL: https://minio.${SAAS_BASE_DOMAIN}
+      MINIO_SERVER_URL: https://s3.${SAAS_BASE_DOMAIN}
+    ports:
+      - "${MINIO_API_PUBLISHED_PORT:-127.0.0.1:9000}:9000"
+      - "${MINIO_CONSOLE_PUBLISHED_PORT:-127.0.0.1:9001}:9001"
+    volumes:
+      - minio-data:/data
+      - ${MINIO_BACKUP_DIR:-./backup/minio}:/backup
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - foxden-network
+
+  admin:
+    image: ${ADMIN_IMAGE}
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      SERVER_PORT: 12003
+      SAAS_BASE_DOMAIN: ${SAAS_BASE_DOMAIN}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/foxden_platform
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDISSON_KEY_PREFIX: ${REDISSON_KEY_PREFIX:-foxden}
+      REDISSON_THREADS: ${REDISSON_THREADS:-16}
+      REDISSON_NETTY_THREADS: ${REDISSON_NETTY_THREADS:-32}
+      REDISSON_SINGLE_SERVER_CONFIG_ADDRESS: redis://redis:6379
+      REDISSON_SINGLE_SERVER_CONFIG_CLIENT_NAME: foxden-admin
+      REDISSON_SINGLE_SERVER_CONFIG_CONNECTION_MINIMUM_IDLE_SIZE: ${REDISSON_CONNECTION_MINIMUM_IDLE_SIZE:-8}
+      REDISSON_SINGLE_SERVER_CONFIG_CONNECTION_POOL_SIZE: ${REDISSON_CONNECTION_POOL_SIZE:-32}
+      REDISSON_SINGLE_SERVER_CONFIG_IDLE_CONNECTION_TIMEOUT: ${REDISSON_IDLE_CONNECTION_TIMEOUT:-10000}
+      REDISSON_SINGLE_SERVER_CONFIG_TIMEOUT: ${REDISSON_TIMEOUT:-3000}
+      REDISSON_SINGLE_SERVER_CONFIG_SUBSCRIPTION_CONNECTION_POOL_SIZE: ${REDISSON_SUBSCRIPTION_CONNECTION_POOL_SIZE:-50}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: https://s3.${SAAS_BASE_DOMAIN}
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "${ADMIN_PUBLISHED_PORT:-127.0.0.1:12003}:12003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - foxden-network
+
+  admin-web:
+    image: ${ADMIN_WEB_IMAGE}
+    restart: unless-stopped
+    ports:
+      - "${ADMIN_WEB_PUBLISHED_PORT:-127.0.0.1:3000}:80"
+    depends_on:
+      - admin
+    networks:
+      - foxden-network
+
+  h5-web:
+    image: ${H5_WEB_IMAGE}
+    restart: unless-stopped
+    ports:
+      - "${H5_WEB_PUBLISHED_PORT:-127.0.0.1:3001}:80"
+    depends_on:
+      - admin
+    networks:
+      - foxden-network
+
+networks:
+  foxden-network:
+    driver: bridge
+    name: foxden-prod-network
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:

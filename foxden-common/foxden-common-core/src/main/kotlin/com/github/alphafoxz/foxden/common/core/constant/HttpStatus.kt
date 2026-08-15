@@ -37,6 +37,9 @@ object HttpStatus {
     /** 资源，服务未找到 */
     const val NOT_FOUND = 404
 
+    /** 资源已过期 */
+    const val GONE = 410
+
     /** 不允许的http方法 */
     const val BAD_METHOD = 405
 

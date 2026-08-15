@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json.schemastore.org/package",
+  "name": "foxden-h5",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "type-check": "vue-tsc --noEmit",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "2.3.2",
+    "@vitejs/plugin-vue": "6.0.8",
+    "axios": "1.19.0",
+    "element-plus": "2.11.7",
+    "pinia": "3.0.3",
+    "vite": "7.3.6",
+    "vue": "^3.5.27",
+    "vue-router": "4.6.4"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.11",
+    "@tsconfig/node24": "24.0.4",
+    "@vue/tsconfig": "0.8.1",
+    "typescript": "~5.9.3",
+    "vitest": "4.1.10",
+    "vue-tsc": "3.2.4"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  }
+}

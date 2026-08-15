@@ -1,128 +1,87 @@
-# FoxDen SaaS 投注平台 - Docker Compose 配置
-# 本地开发环境
+# FoxDen MVP v4 - local development stack
 
 services:
-  # ==================== 数据库 ====================
   postgres:
-    image: postgres:16-alpine
-    container_name: foxden-postgres
+    build:
+      context: ./postgres
+      dockerfile: Dockerfile
+    image: foxden-postgres:mvp-v4
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: foxden123
-      # 创建多个数据库
-      POSTGRES_MULTIPLE_DATABASES: foxden_platform,foxden_business
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      POSTGRES_DB: foxden_platform
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PUBLISHED_PORT:-5432}:5432"
     volumes:
-      - ./postgres/data:/var/lib/postgresql/data
-      - ./postgres/init:/docker-entrypoint-initdb.d
+      - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d foxden_platform"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
       - foxden-network
 
-  # ==================== 缓存 ====================
   redis:
     image: redis:7-alpine
-    container_name: foxden-redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass foxden123
+    command: redis-server --appendonly yes
     ports:
-      - "6379:6379"
+      - "${REDIS_PUBLISHED_PORT:-6379}:6379"
     volumes:
-      - ./redis/data:/data
+      - redis-data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "foxden123", "ping"]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
       - foxden-network
 
-  # ==================== 文件存储 ====================
   minio:
     image: minio/minio:latest
-    container_name: foxden-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
     ports:
-      - "9000:9000"   # API
-      - "9001:9001"   # Console
+      - "${MINIO_API_PUBLISHED_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PUBLISHED_PORT:-9001}:9001"
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin123
     volumes:
-      - ./minio/data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 20s
-      retries: 3
+      - minio-data:/data
     networks:
       - foxden-network
 
-  # ==================== 消息队列（可选）====================
-  rabbitmq:
-    image: rabbitmq:3.13-management-alpine
-    container_name: foxden-rabbitmq
-    restart: unless-stopped
-    ports:
-      - "5672:5672"   # AMQP
-      - "15672:15672" # Management UI
-    environment:
-      RABBITMQ_DEFAULT_USER: admin
-      RABBITMQ_DEFAULT_PASS: admin123
-    volumes:
-      - ./rabbitmq/data:/var/lib/rabbitmq
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "check_running"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-    networks:
-      - foxden-network
-
-  # ==================== API 网关 ====================
-  gateway:
-    build:
-      context: ../foxden-gateway
-      dockerfile: Dockerfile
-    container_name: foxden-gateway
-    restart: unless-stopped
-    ports:
-      - "8080:8080"
-    environment:
-      SPRING_PROFILES_ACTIVE: dev
-      SPRING_REDIS_HOST: redis
-      SPRING_REDIS_PORT: 6379
-      SPRING_REDIS_PASSWORD: foxden123
-    depends_on:
-      redis:
-        condition: service_healthy
-    networks:
-      - foxden-network
-
-  # ==================== 平台管理服务 ====================
   admin:
     build:
-      context: ../foxden-admin
+      context: ../foxden-app/foxden-app-admin
       dockerfile: Dockerfile
-    container_name: foxden-admin
+      additional_contexts:
+        repo_root: ..
+        foxden_app: ../foxden-app
+        foxden_bom: ../foxden-bom
+        foxden_common: ../foxden-common
+        foxden_domain: ../foxden-domain
+        gradle_wrapper: ../gradle
     restart: unless-stopped
     ports:
-      - "8081:8081"
+      - "${ADMIN_PUBLISHED_PORT:-12003}:12003"
     environment:
       SPRING_PROFILES_ACTIVE: dev
+      SERVER_PORT: 12003
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/foxden_platform
       SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: foxden123
-      SPRING_REDIS_HOST: redis
-      SPRING_REDIS_PORT: 6379
-      SPRING_REDIS_PASSWORD: foxden123
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SAAS_BASE_DOMAIN: ${SAAS_BASE_DOMAIN:-localhost}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin123
     depends_on:
       postgres:
         condition: service_healthy
@@ -131,118 +90,36 @@ services:
     networks:
       - foxden-network
 
-  # ==================== 用户服务 ====================
-  user:
-    build:
-      context: ../foxden-user
-      dockerfile: Dockerfile
-    container_name: foxden-user
-    restart: unless-stopped
-    ports:
-      - "8082:8082"
-    environment:
-      SPRING_PROFILES_ACTIVE: dev
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/foxden_business
-      SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: foxden123
-      SPRING_REDIS_HOST: redis
-      SPRING_REDIS_PORT: 6379
-      SPRING_REDIS_PASSWORD: foxden123
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - foxden-network
-
-  # ==================== 资金服务 ====================
-  fund:
-    build:
-      context: ../foxden-fund
-      dockerfile: Dockerfile
-    container_name: foxden-fund
-    restart: unless-stopped
-    ports:
-      - "8083:8083"
-    environment:
-      SPRING_PROFILES_ACTIVE: dev
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/foxden_business
-      SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: foxden123
-      SPRING_REDIS_HOST: redis
-      SPRING_REDIS_PORT: 6379
-      SPRING_REDIS_PASSWORD: foxden123
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - foxden-network
-
-  # ==================== 游戏服务 ====================
-  game:
-    build:
-      context: ../foxden-game
-      dockerfile: Dockerfile
-    container_name: foxden-game
-    restart: unless-stopped
-    ports:
-      - "8084:8084"
-    environment:
-      SPRING_PROFILES_ACTIVE: dev
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/foxden_business
-      SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: foxden123
-      SPRING_REDIS_HOST: redis
-      SPRING_REDIS_PORT: 6379
-      SPRING_REDIS_PASSWORD: foxden123
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - foxden-network
-
-  # ==================== 前端 - 管理后台 ====================
   admin-web:
     build:
-      context: ../foxden-web
+      context: ../vue
       dockerfile: Dockerfile
-    container_name: foxden-admin-web
     restart: unless-stopped
     ports:
-      - "3000:80"
+      - "${ADMIN_WEB_PUBLISHED_PORT:-3000}:80"
     depends_on:
-      - gateway
+      - admin
     networks:
       - foxden-network
 
-  # ==================== 前端 - 用户端 H5 ====================
   h5-web:
     build:
       context: ../foxden-h5
       dockerfile: Dockerfile
-    container_name: foxden-h5-web
     restart: unless-stopped
     ports:
-      - "3001:80"
+      - "${H5_WEB_PUBLISHED_PORT:-3001}:80"
     depends_on:
-      - gateway
+      - admin
     networks:
       - foxden-network
 
-# ==================== 网络配置 ====================
 networks:
   foxden-network:
     driver: bridge
     name: foxden-network
 
-# ==================== 卷配置 ====================
 volumes:
   postgres-data:
   redis-data:
   minio-data:
-  rabbitmq-data:

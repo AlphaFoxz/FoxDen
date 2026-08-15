@@ -5,10 +5,22 @@
 
 ---
 
+## 当前 MVP v4 执行说明
+
+本目录早期文档包含长期规划内容，包括 345 人天计划、网关、微服务、支付、游戏、资金、客服和 `foxden_business` 等范围。这些内容当前仅作长期参考，不作为 MVP v4 默认执行或验收依据。
+
+当前 MVP v4 以 [CURRENT_SCOPE.md](./CURRENT_SCOPE.md) 为准：默认只包含 `postgres`、`redis`、`minio`、`admin`、`admin-web`、`h5-web`，只使用 `foxden_platform`，不引入 `gateway/user/fund/game/rabbitmq`，不创建 `foxden_business` 或 `plt_tenant`。
+
+生产配置方案见 [PROD_DEPLOY.md](./PROD_DEPLOY.md)，仅提供配置交付物和操作指引，不实际部署。
+
+---
+
 ## 📁 文档目录
 
 | 文档 | 说明 | 状态 |
 |------|------|------|
+| [CURRENT_SCOPE.md](./CURRENT_SCOPE.md) | MVP v4 当前执行范围，旧长期规划参考边界 | ✅ 当前基准 |
+| [PROD_DEPLOY.md](./PROD_DEPLOY.md) | 生产 Compose、Nginx、TLS、备份、回滚、密钥管理方案 | ✅ 已补齐 |
 | [DEV_PLAN.md](./DEV_PLAN.md) | 开发计划 - 里程碑、每周任务、开发指南 | ✅ 已生成 |
 | [PROJECT_PLAN_CONFIRMED.md](./PROJECT_PLAN_CONFIRMED.md) | 项目方案（已确认版） | ✅ 已确认 |
 | [TASKS_CONFIRMED.md](./TASKS_CONFIRMED.md) | 任务拆分（已确认版）- 229人天 | ✅ 已确认 |

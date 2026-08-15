@@ -46,6 +46,14 @@ interface SysTenantService {
     fun queryByTenantId(tenantId: String): SysTenantVo?
 
     /**
+     * 根据域名查询租户信息
+     *
+     * @param domain 域名
+     * @return 租户信息
+     */
+    fun queryByDomain(domain: String): SysTenantVo?
+
+    /**
      * 校验租户是否允许操作
      *
      * @param tenantId 租户ID
