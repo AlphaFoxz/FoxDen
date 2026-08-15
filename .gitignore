@@ -40,8 +40,15 @@ out/
 ### VS Code ###
 .vscode/
 
+### Frontend ###
+**/node_modules/
+**/dist/
+
 ### Kotlin ###
 .kotlin
 
 ### Claude Code ###
 **/settings.local.json
+
+### Production secrets ###
+.env.production

@@ -131,6 +131,18 @@ class SysTenantServiceImpl(
         }.firstOrNull()
     }
 
+    override fun queryByDomain(domain: String): SysTenantVo? {
+        val sql = """
+            SELECT t.* FROM sys_tenant t
+            WHERE t.domain = ? AND t.del_flag = '0'
+            ORDER BY t.id ASC
+        """.trimIndent()
+
+        return jdbcTemplate.query(sql, arrayOf(domain)) { rs, _ ->
+            entityToVo(rs)
+        }.firstOrNull()
+    }
+
     override fun checkTenantAllowed(tenantId: String) {
         if (tenantId.isNotBlank() && TenantConstants.DEFAULT_TENANT_ID == tenantId) {
             throw ServiceException("不允许操作管理租户")
@@ -837,9 +849,10 @@ class SysTenantServiceImpl(
     private fun entityToVo(rs: java.sql.ResultSet): SysTenantVo {
         // 查询套餐名称（需要join或单独查询）
         val packageId = rs.getLong("package_id")
-        val packageName = if (!rs.wasNull()) {
+        val hasPackageId = !rs.wasNull()
+        val packageName = if (hasPackageId) {
             jdbcTemplate.queryForObject(
-                "SELECT package_name FROM sys_tenant_package WHERE id = ?",
+                "SELECT package_name FROM sys_tenant_package WHERE package_id = ?",
                 String::class.java,
                 packageId
             )
@@ -851,7 +864,11 @@ class SysTenantServiceImpl(
             contactUserName = rs.getString("contact_user_name"),
             contactPhone = rs.getString("contact_phone"),
             companyName = rs.getString("company_name"),
-            packageId = if (!rs.wasNull()) packageId else null,
+            licenseNumber = rs.getString("license_number"),
+            address = rs.getString("address"),
+            domain = rs.getString("domain"),
+            intro = rs.getString("intro"),
+            packageId = if (hasPackageId) packageId else null,
             packageName = packageName,
             expireTime = rs.getTimestamp("expire_time")?.toLocalDateTime(),
             accountCount = rs.getLong("account_count").takeIf { !rs.wasNull() },

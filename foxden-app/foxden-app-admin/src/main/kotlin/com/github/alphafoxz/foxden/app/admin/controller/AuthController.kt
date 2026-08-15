@@ -9,8 +9,10 @@ import com.github.alphafoxz.foxden.app.admin.domain.vo.LoginTenantVo
 import com.github.alphafoxz.foxden.app.admin.domain.vo.LoginVo
 import com.github.alphafoxz.foxden.app.admin.domain.vo.TenantListVo
 import com.github.alphafoxz.foxden.app.admin.service.AuthStrategy
+import com.github.alphafoxz.foxden.common.core.constant.HttpStatus
 import com.github.alphafoxz.foxden.common.core.constant.SystemConstants
 import com.github.alphafoxz.foxden.common.core.domain.R
+import com.github.alphafoxz.foxden.common.core.domain.dto.TenantResolveDTO
 import com.github.alphafoxz.foxden.common.core.domain.model.LoginBody
 import com.github.alphafoxz.foxden.common.core.domain.model.RegisterBody
 import com.github.alphafoxz.foxden.common.core.domain.model.SocialLoginBody
@@ -29,16 +31,19 @@ import com.github.alphafoxz.foxden.domain.system.bo.SysTenantBo
 import com.github.alphafoxz.foxden.domain.system.service.SysConfigService
 import com.github.alphafoxz.foxden.domain.system.service.SysTenantService
 import com.github.alphafoxz.foxden.domain.system.service.extensions.queryList
+import com.github.alphafoxz.foxden.domain.system.vo.SysTenantVo
 import jakarta.servlet.http.HttpServletRequest
 import me.zhyd.oauth.model.AuthResponse
 import me.zhyd.oauth.model.AuthUser
 import me.zhyd.oauth.utils.AuthStateUtils
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.validation.annotation.Validated
 import org.springframework.web.bind.annotation.*
 import cn.dev33.satoken.stp.StpUtil
 import java.net.URI
 import java.nio.charset.StandardCharsets
+import java.time.LocalDateTime
 import java.util.*
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -59,7 +64,9 @@ class AuthController(
     private val clientService: com.github.alphafoxz.foxden.domain.system.service.SysClientService,
     private val scheduledExecutorService: ScheduledExecutorService,
     private val socialProperties: SocialProperties,
-    private val socialUserService: com.github.alphafoxz.foxden.domain.system.service.SysSocialService
+    private val socialUserService: com.github.alphafoxz.foxden.domain.system.service.SysSocialService,
+    @Value("\${SAAS_BASE_DOMAIN:}")
+    private val saasBaseDomain: String
 ) {
     private val log = LoggerFactory.getLogger(AuthController::class.java)
 
@@ -244,5 +251,94 @@ class AuthController(
         result.voList = if (CollUtil.isNotEmpty(list)) list else voList
 
         return R.ok(result)
+    }
+
+    /**
+     * 租户解析
+     */
+    @GetMapping("/tenant/resolve")
+    fun resolveTenant(
+        @RequestParam(required = false) tenantCode: String?,
+        @RequestParam(required = false) host: String?,
+        request: HttpServletRequest
+    ): R<TenantResolveDTO> {
+        val effectiveHost = normalizeHost(host ?: request.getHeader("Host") ?: request.serverName)
+        val currentPath = request.requestURI
+
+        if (StringUtils.isNotBlank(tenantCode)) {
+            tenantService.queryByTenantId(tenantCode!!)?.let { tenant ->
+                return resolveTenantSuccess(tenant, "TENANT_CODE", effectiveHost, currentPath)
+            }
+        }
+
+        if (StringUtils.isNotBlank(effectiveHost)) {
+            tenantService.queryByDomain(effectiveHost!!)?.let { tenant ->
+                return resolveTenantSuccess(tenant, "HOST", effectiveHost, currentPath)
+            }
+
+            val baseDomain = normalizeBaseDomain(saasBaseDomain)
+            if (StringUtils.isNotBlank(baseDomain)) {
+                val suffix = ".$baseDomain"
+                if (StringUtils.endsWith(effectiveHost, suffix, true) && effectiveHost.length > suffix.length) {
+                    val fallbackTenantCode = effectiveHost.substring(0, effectiveHost.length - suffix.length)
+                    if (StringUtils.isNotBlank(fallbackTenantCode)) {
+                        tenantService.queryByTenantId(fallbackTenantCode)?.let { tenant ->
+                            return resolveTenantSuccess(tenant, "BASE_DOMAIN", effectiveHost, currentPath)
+                        }
+                    }
+                }
+            }
+        }
+
+        return R.fail(HttpStatus.NOT_FOUND, "租户不存在")
+    }
+
+    private fun resolveTenantSuccess(
+        tenant: SysTenantVo,
+        matchMode: String,
+        currentHost: String?,
+        currentPath: String
+    ): R<TenantResolveDTO> {
+        val now = LocalDateTime.now()
+        return when {
+            tenant.expireTime != null && tenant.expireTime!!.isBefore(now) ->
+                R.fail(HttpStatus.GONE, "租户已过期")
+
+            tenant.status != SystemConstants.NORMAL ->
+                R.fail(HttpStatus.FORBIDDEN, "租户已停用")
+
+            else -> R.ok(
+                TenantResolveDTO(
+                    tenantId = tenant.tenantId,
+                    tenantName = tenant.companyName,
+                    domain = tenant.domain,
+                    status = tenant.status,
+                    expireTime = tenant.expireTime,
+                    matchMode = matchMode,
+                    currentHost = currentHost,
+                    currentPath = currentPath
+                )
+            )
+        }
+    }
+
+    private fun normalizeHost(rawHost: String?): String? {
+        if (StringUtils.isBlank(rawHost)) {
+            return null
+        }
+        return rawHost!!
+            .trim()
+            .lowercase(Locale.ROOT)
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .substringBefore("/")
+            .substringBefore(":")
+    }
+
+    private fun normalizeBaseDomain(rawBaseDomain: String?): String? {
+        if (StringUtils.isBlank(rawBaseDomain)) {
+            return null
+        }
+        return rawBaseDomain!!.trim().lowercase(Locale.ROOT)
     }
 }

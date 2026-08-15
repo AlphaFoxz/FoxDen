@@ -1,0 +1,125 @@
+# FoxDen MVP v4 - local development stack
+
+services:
+  postgres:
+    build:
+      context: ./postgres
+      dockerfile: Dockerfile
+    image: foxden-postgres:mvp-v4
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      POSTGRES_DB: foxden_platform
+    ports:
+      - "${POSTGRES_PUBLISHED_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d foxden_platform"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foxden-network
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "${REDIS_PUBLISHED_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - foxden-network
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    ports:
+      - "${MINIO_API_PUBLISHED_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PUBLISHED_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    volumes:
+      - minio-data:/data
+    networks:
+      - foxden-network
+
+  admin:
+    build:
+      context: ../foxden-app/foxden-app-admin
+      dockerfile: Dockerfile
+      additional_contexts:
+        repo_root: ..
+        foxden_app: ../foxden-app
+        foxden_bom: ../foxden-bom
+        foxden_common: ../foxden-common
+        foxden_domain: ../foxden-domain
+        gradle_wrapper: ../gradle
+    restart: unless-stopped
+    ports:
+      - "${ADMIN_PUBLISHED_PORT:-12003}:12003"
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SERVER_PORT: 12003
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/foxden_platform
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SAAS_BASE_DOMAIN: ${SAAS_BASE_DOMAIN:-localhost}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin123
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - foxden-network
+
+  admin-web:
+    build:
+      context: ../vue
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${ADMIN_WEB_PUBLISHED_PORT:-3000}:80"
+    depends_on:
+      - admin
+    networks:
+      - foxden-network
+
+  h5-web:
+    build:
+      context: ../foxden-h5
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${H5_WEB_PUBLISHED_PORT:-3001}:80"
+    depends_on:
+      - admin
+    networks:
+      - foxden-network
+
+networks:
+  foxden-network:
+    driver: bridge
+    name: foxden-network
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:
